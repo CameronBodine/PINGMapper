@@ -50,7 +50,9 @@ def discover_batch(root, kind='wcr', log=print):
     entries = []
     for mosaic_dir in sorted(glob.glob(os.path.join(root, '**', 'sonar_mosaic'), recursive=True)):
         proj_dir = os.path.dirname(mosaic_dir)
-        project = os.path.basename(proj_dir)
+        # Project folder names can repeat under different parents (e.g. per-date
+        # folders), so key on the path relative to root to keep passes unique.
+        project = os.path.relpath(proj_dir, root).replace(os.sep, '/')
         tifs = {}
         for p in glob.glob(os.path.join(mosaic_dir, '*_rect_%s_mosaic_*.tif' % kind)):
             m = re.search(r'_mosaic_(\d+)\.tif$', p)
@@ -90,6 +92,24 @@ def read_manifest(path):
     return entries
 
 
+def build_overviews(tif, log=print):
+    """Add internal power-of-two overviews until the coarsest fits in ~256 px."""
+    import rasterio
+    from rasterio.enums import Resampling
+    with rasterio.open(tif, 'r+') as ds:
+        size = max(ds.width, ds.height)
+        levels, f = [], 2
+        while size / f >= 256:
+            levels.append(f)
+            f *= 2
+        if not levels:
+            return
+        log('Building overviews %s' % levels)
+        method = 'nearest' if ds.colorinterp[0].name == 'palette' else 'average'
+        ds.build_overviews(levels, Resampling[method])
+        ds.update_tags(ns='rio_overview', resampling=method)
+
+
 def merge_entries(entries, out_tif, params=None, method='quality', swatch=None,
                   source=False, log=print, workers=None, feather=0.0, colormap=None,
                   feather_mode='blend', feather_sigma=2.0):
@@ -126,6 +146,7 @@ def merge_entries(entries, out_tif, params=None, method='quality', swatch=None,
                               method=method, source_tif=src, workers=workers, feather=feather,
                               colormap=colormap, feather_mode=feather_mode,
                               feather_sigma=feather_sigma)
+    build_overviews(out_tif, log)
     if src and method in mq.SELECTING_METHODS:
         # source_id n in the raster is the n-th pass here (position + 1).
         pd.DataFrame({'source_id': range(1, len(mapping) + 1),

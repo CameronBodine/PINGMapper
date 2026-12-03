@@ -153,11 +153,24 @@ def recording_chunk_means(meta_file, sampling='high', log=print):
 
 
 def _meta_files(root):
+    # Recurse so projects nested by preserve_subdirs are found too
     files = []
-    for d in sorted(glob.glob(os.path.join(root, '*'))):
-        if os.path.isdir(os.path.join(d, 'meta')):
-            files += sorted(glob.glob(os.path.join(d, 'meta', '*_ss_*_meta.meta')))
+    for d, _, _ in sorted(os.walk(root)):
+        if os.path.basename(d) == 'meta':
+            files += [f for f in sorted(glob.glob(os.path.join(d, '*_ss_*_meta.meta')))
+                      if _has_depth(f)]
     return files
+
+
+def _has_depth(meta_file):
+    # Recordings that failed reading (e.g. all pings outside the AOI) leave a
+    # meta folder without processed depth; they cannot contribute to EGN.
+    csv_file = os.path.splitext(meta_file)[0] + '.csv'
+    try:
+        with open(csv_file, 'r') as f:
+            return 'dep_m' in f.readline().strip().split(',')
+    except OSError:
+        return False
 
 
 def _default_workers():
