@@ -346,7 +346,12 @@ def gui(batch: bool):
         ],
         pad=0,
     )
-    col_egn_2 = sg.Column([[check_egn], [text_egn_stretch, combo_egn_stretch], [text_egn_factor, in_egn_factor]], pad=0)
+    tip_global_egn = ml_tip('Batch only. Pool the EGN curve and stretch bounds across ALL recordings (processed twice: read, then export) so every recording gets identical gain and contrast. Turns EGN on.')
+    tip_global_sampling = ml_tip('Share of chunks used to build the pooled curve: low is fastest (~1% error), high is most exact.')
+    check_global_egn = sg.Checkbox('Global EGN across recordings', key='global_egn', default=False, tooltip=tip_global_egn, visible=batch)
+    text_global_sampling = sg.Text('Global EGN Sampling', size=(20,1), visible=batch)
+    combo_global_sampling = sg.Combo(['low', 'moderate', 'high'], key='egn_sampling', default_value='low', readonly=True, tooltip=tip_global_sampling, visible=batch)
+    col_egn_2 = sg.Column([[check_egn], [text_egn_stretch, combo_egn_stretch], [text_egn_factor, in_egn_factor], [check_global_egn], [text_global_sampling, combo_global_sampling]], pad=0)
     # Add to layout
     layout.append([sg.HorizontalSeparator()])
     layout.append([text_egn])
@@ -892,6 +897,18 @@ def gui(batch: bool):
         globals().update(params)
 
         from pingmapper.doWork import doWork
+
+        if batch and values.get('global_egn'):
+            from pingmapper.batch_global_egn import process_with_global_egn
+            gparams = dict(params)
+            gparams['egn'] = True
+            process_with_global_egn(
+                in_dir=inDir, out_dir=outDir, params=gparams,
+                sampling=values.get('egn_sampling', 'low'),
+                prefix=values['prefix'], suffix=values['suffix'],
+                preserve_subdirs=values.get('preserve_subdirs', False),
+            )
+            return
 
         doWork(
             in_file=(values['inFile'] if not batch else None),

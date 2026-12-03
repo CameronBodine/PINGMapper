@@ -401,9 +401,30 @@ class portstarObj(object):
                     for i, pred in enumerate(predictToMosaic):
                         _ = Parallel(n_jobs=safe_n_jobs(bands, threadCnt), verbose=10)(delayed(self._mosaicVRT)([pred], overview, i, bands=[c], son=True) for c in range(1,bands+1))
 
-        return
+    #=======================================================================
+    def _transectChunkFiles(self, subdir, iter_groups, chunkField='chunk_id'):
+        '''
+        Explicit {transect_id: [chunk tifs]} for port and star combined, found
+        by transect id (not by position), so a transect with no exported
+        chunks cannot shift the others onto the wrong id.
+        '''
+        files = {}
+        for son in (self.port, self.star):
+            son._loadSonMeta()
+            sonDir = os.path.join(son.outDir, subdir)
+            for name, group in iter_groups(son.sonMetaDF):
+                try:
+                    tid = int(name)
+                except (TypeError, ValueError):
+                    tid = 0
+                for chunk in pd.unique(group[chunkField]):
+                    zero = son._addZero(chunk)
+                    imgs = glob(os.path.join(sonDir, '*_{}{}.tif'.format(zero, chunk)))
+                    if len(imgs) > 0:
+                        files.setdefault(tid, []).append(imgs[0])
+        return dict(sorted(files.items()))
 
-
+    #=======================================================================
     def _createMosaicTransect(self,
                       mosaic=1,
                       overview=True,
@@ -457,93 +478,10 @@ class portstarObj(object):
 
         if son:
             if self.port.rect_wcp: # Moscaic wcp sonograms if previousl exported
-                self.port._loadSonMeta()
-                df = self.port.sonMetaDF
+                wcpToMosaic = self._transectChunkFiles('rect_wcp', _iter_groups, chunkField)
 
-                portPath = os.path.join(self.port.outDir, 'rect_wcp')
-
-                port = []
-                for name, group in _iter_groups(df):
-                    chunks = pd.unique(group[chunkField])
-                    port_transect = []
-                    for chunk in chunks:
-                        zero = self.port._addZero(chunk)
-                        img_path = os.path.join(portPath, '*_{}{}.tif'.format(zero, chunk))
-                        imgs = glob(img_path)
-                        if len(imgs) == 0:
-                            continue
-                        port_transect.append(imgs[0])
-                    if len(port_transect) > 0:
-                        port.append(port_transect)
-
-                self.star._loadSonMeta()
-                df = self.star.sonMetaDF
-
-                starPath = os.path.join(self.star.outDir, 'rect_wcp')
-
-                star = []
-                for name, group in _iter_groups(df):
-                    chunks = pd.unique(group[chunkField])
-                    star_transect = []
-                    for chunk in chunks:
-                        zero = self.port._addZero(chunk)
-                        img_path = os.path.join(starPath, '*_{}{}.tif'.format(zero, chunk))
-                        imgs = glob(img_path)
-                        if len(imgs) == 0:
-                            continue
-                        star_transect.append(imgs[0])
-                    if len(star_transect) > 0:
-                        star.append(star_transect)
-
-                wcpToMosaic = [list(itertools.chain(*i)) for i in zip(port, star)]
-
-            if self.port.rect_wcr: # Moscaic wcp sonograms if previousl exported
-
-                self.port._loadSonMeta()
-                df = self.port.sonMetaDF
-
-                portPath = os.path.join(self.port.outDir, 'rect_wcr')
-
-                port = []
-                for name, group in _iter_groups(df):
-                    chunks = pd.unique(group[chunkField])
-                    port_transect = []
-                    for chunk in chunks:
-                        # try:
-                        zero = self.port._addZero(chunk)
-                        img_path = os.path.join(portPath, '*_{}{}.tif'.format(zero, chunk))
-                        imgs = glob(img_path)
-                        if len(imgs) == 0:
-                            continue
-                        port_transect.append(imgs[0])
-                        # except:
-                        #     pass
-                    if len(port_transect) > 0:
-                        port.append(port_transect)
-
-                self.star._loadSonMeta()
-                df = self.star.sonMetaDF
-
-                starPath = os.path.join(self.star.outDir, 'rect_wcr')
-
-                star = []
-                for name, group in _iter_groups(df):
-                    chunks = pd.unique(group[chunkField])
-                    star_transect = []
-                    for chunk in chunks:
-                        # try:
-                        zero = self.star._addZero(chunk)
-                        img_path = os.path.join(starPath, '*_{}{}.tif'.format(zero, chunk))
-                        imgs = glob(img_path)
-                        if len(imgs) == 0:
-                            continue
-                        star_transect.append(imgs[0])
-                        # except:
-                        #     pass
-                    if len(star_transect) > 0:
-                        star.append(star_transect)
-
-                srcToMosaic = [list(itertools.chain(*i)) for i in zip(port, star)]
+            if self.port.rect_wcr: # Moscaic wcr sonograms if previousl exported
+                srcToMosaic = self._transectChunkFiles('rect_wcr', _iter_groups, chunkField)
 
         else:
             if self.port.map_sub:
@@ -595,10 +533,10 @@ class portstarObj(object):
             if son:
                 if self.port.rect_wcp:
                     if len(wcpToMosaic) > 0:
-                        _ = Parallel(n_jobs=safe_n_jobs(len(wcpToMosaic), threadCnt), verbose=10)(delayed(self._mosaicGtiff)([wcp], overview, i, son=son) for i, wcp in enumerate(wcpToMosaic))
+                        res = Parallel(n_jobs=safe_n_jobs(len(wcpToMosaic), threadCnt), verbose=10)(delayed(self._mosaicGtiff)([wcp], overview, i, son=son) for i, wcp in wcpToMosaic.items())
                 if self.port.rect_wcr:
                     if len(srcToMosaic) > 0:
-                        _ = Parallel(n_jobs=safe_n_jobs(len(srcToMosaic), threadCnt), verbose=10)(delayed(self._mosaicGtiff)([src], overview, i, son=son) for i, src in enumerate(srcToMosaic))
+                        res = Parallel(n_jobs=safe_n_jobs(len(srcToMosaic), threadCnt), verbose=10)(delayed(self._mosaicGtiff)([src], overview, i, son=son) for i, src in srcToMosaic.items())
             else:
                 if self.port.map_sub:
                     _ = Parallel(n_jobs=safe_n_jobs(len(subToMosaic), threadCnt), verbose=10)(delayed(self._mosaicGtiff)([sub], overview=overview, i=i, son=son) for i, sub in enumerate(subToMosaic))
@@ -613,9 +551,9 @@ class portstarObj(object):
         elif mosaic == 2:
             if son:
                 if self.port.rect_wcp:
-                    _ = Parallel(n_jobs=safe_n_jobs(len(wcpToMosaic), threadCnt), verbose=10)(delayed(self._mosaicVRT)([wcp], overview, i, son=son) for i, wcp in enumerate(wcpToMosaic))
+                    _ = Parallel(n_jobs=safe_n_jobs(len(wcpToMosaic), threadCnt), verbose=10)(delayed(self._mosaicVRT)([wcp], overview, i, son=son) for i, wcp in wcpToMosaic.items())
                 if self.port.rect_wcr:
-                    _ = Parallel(n_jobs=safe_n_jobs(len(srcToMosaic), threadCnt), verbose=10)(delayed(self._mosaicVRT)([src], overview, i, son=son) for i, src in enumerate(srcToMosaic))
+                    _ = Parallel(n_jobs=safe_n_jobs(len(srcToMosaic), threadCnt), verbose=10)(delayed(self._mosaicVRT)([src], overview, i, son=son) for i, src in srcToMosaic.items())
             else:
                 if self.port.map_sub:
                     _ = Parallel(n_jobs=safe_n_jobs(len(subToMosaic), threadCnt), verbose=10)(delayed(self._mosaicVRT)([sub], overview, i, son=son) for i, sub in enumerate(subToMosaic))

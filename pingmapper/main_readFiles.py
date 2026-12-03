@@ -716,6 +716,8 @@ def read_master_func(logfilename='',
                      egn=False,
                      egn_stretch=0,
                      egn_stretch_factor=1,
+                     egn_means_file='',
+                     egn_sampling='high',
                      tone_gamma=1.0,
                      tone_gain=1.0,
                      sonar_db_transform=False,
@@ -943,6 +945,14 @@ def read_master_func(logfilename='',
     _, file_type = os.path.splitext(inFile)
     file_type = file_type.lower()
 
+    # Re-reading the source file regenerates the raw metadata csvs. When updating an
+    # existing project, keep the processed csvs (depths, filters, chunks).
+    _meta_backup = {}
+    if project_mode == 2:
+        for _f in glob(os.path.join(projDir, 'meta', '*_meta.csv')):
+            with open(_f, 'rb') as _fh:
+                _meta_backup[_f] = _fh.read()
+
     # Prepare Humminbird file for PINGMapper
     if file_type == '.dat':
         sonar_obj = hum2pingmapper(inFile, projDir, nchunk, tempC, exportUnknown)
@@ -977,6 +987,11 @@ def read_master_func(logfilename='',
     else:
         print('\n\nERROR!\n\nFile type {} not supported at this time.'.format(file_type))
         sys.exit()
+
+    for _f, _data in _meta_backup.items():
+        with open(_f, 'wb') as _fh:
+            _fh.write(_data)
+    del _meta_backup
 
     nav_available = bool(getattr(sonar_obj, 'has_position', True))
     side_scan_only = bool(side_scan_only)
@@ -1434,7 +1449,8 @@ def read_master_func(logfilename='',
     # Locating missing pings                                                   #
     ############################################################################
 
-    if fixNoDat:
+    # Skipped when updating an existing project (already applied; re-running drops depths)
+    if fixNoDat and project_mode != 2:
         # Open each beam df, store beam name in new field, then concatenate df's into one
         print("\nLocating missing pings and adding NoData...")
         frames = []
@@ -1636,7 +1652,9 @@ def read_master_func(logfilename='',
     # For Filtering                                                            #
     ############################################################################
 
-    if dq_table or max_heading_deviation > 0 or min_speed > 0 or max_speed > 0 or aoi or time_table or filter_coord_outliers:
+    # Filtering rebuilds the metadata csv (dropping depths) and renumbers chunks,
+    # so it is not repeated when updating an existing project.
+    if project_mode != 2 and (dq_table or max_heading_deviation > 0 or min_speed > 0 or max_speed > 0 or aoi or time_table or filter_coord_outliers):
 
         start_time = time.time()
 
@@ -2091,6 +2109,10 @@ def read_master_func(logfilename='',
     if egn:
         start_time = time.time()
         print("\nPerforming empirical gain normalization (EGN) on sonar intensities:\n")
+        global_stats = None
+        if egn_means_file:
+            from pingmapper import global_egn
+            global_stats = global_egn.load_stats(egn_means_file)
         for son in sonObjs:
             if _is_sidescan_beam(son.beamName):
                 print('\n\tCalculating EGN for', son.beamName)
@@ -2105,22 +2127,36 @@ def read_master_func(logfilename='',
                 # Load sonMetaDF
                 son._loadSonMeta()
 
-                # Calculate range-wise mean intensity for each chunk
-                print('\n\tCalculating range-wise mean intensity for each chunk...')
-                chunk_means = Parallel(n_jobs=safe_n_jobs(len(chunks), threadCnt))(delayed(son._egnCalcChunkMeans)(i) for i in tqdm(chunks))
+                if egn_means_file:
+                    # Use curve pooled across recordings (utils/global_egn.py)
+                    from pingmapper import global_egn
+                    print('\n\tUsing global EGN means from', egn_means_file)
+                    son.egn_bed_means, son.egn_wc_means = global_egn.load(egn_means_file, son.beamName)
+                else:
+                    # Calculate range-wise mean intensity for each (sampled) chunk
+                    from pingmapper import global_egn
+                    mean_chunks = global_egn.select_chunks(chunks, egn_sampling)
+                    print('\n\tCalculating range-wise mean intensity for', len(mean_chunks), 'of', len(chunks), 'chunks...')
+                    chunk_means = Parallel(n_jobs=safe_n_jobs(len(mean_chunks), threadCnt))(delayed(son._egnCalcChunkMeans)(i) for i in tqdm(mean_chunks))
 
-                # Calculate global means
-                print('\n\tCalculating range-wise global means...')
-                son._egnCalcGlobalMeans(chunk_means)
-                del chunk_means
+                    # Calculate global means
+                    print('\n\tCalculating range-wise global means...')
+                    son._egnCalcGlobalMeans(chunk_means)
+                    del chunk_means
 
-                # Calculate egn min and max for each chunk
-                print('\n\tCalculating EGN min and max values for each chunk...')
-                min_max = Parallel(n_jobs=safe_n_jobs(len(chunks), threadCnt))(delayed(son._egnCalcMinMax)(i) for i in tqdm(chunks))
+                if global_stats is not None:
+                    son.egn_bed_min = float(global_stats['bed_min'])
+                    son.egn_bed_max = float(global_stats['bed_max'])
+                    son.egn_wc_min = float(global_stats['wc_min'])
+                    son.egn_wc_max = float(global_stats['wc_max'])
+                else:
+                    # Calculate egn min and max for each chunk
+                    print('\n\tCalculating EGN min and max values for each chunk...')
+                    min_max = Parallel(n_jobs=safe_n_jobs(len(chunks), threadCnt))(delayed(son._egnCalcMinMax)(i) for i in tqdm(chunks))
 
-                # Calculate global min max for each channel
-                son._egnCalcGlobalMinMax(min_max)
-                del min_max
+                    # Calculate global min max for each channel
+                    son._egnCalcGlobalMinMax(min_max)
+                    del min_max
 
                 son._cleanup()
                 son._pickleSon()
@@ -2163,6 +2199,8 @@ def read_master_func(logfilename='',
         # Need to calculate histogram if egn_stretch is greater then 0
         if egn_stretch > 0:
             for son in sonObjs:
+                if global_stats is not None:
+                    break
                 if _is_sidescan_beam(son.beamName):
                     # Determine what chunks to process
                     chunks = son._getChunkID()
@@ -2179,10 +2217,14 @@ def read_master_func(logfilename='',
             egn_wcp_hist = np.zeros((255))
             egn_wcr_hist = np.zeros((255))
 
-            for son in sonObjs:
-                if _is_sidescan_beam(son.beamName):
-                    egn_wcp_hist += son.egn_wcp_hist
-                    egn_wcr_hist += son.egn_wcr_hist
+            if global_stats is not None:
+                egn_wcp_hist += global_stats['wcp_hist']
+                egn_wcr_hist += global_stats['wcr_hist']
+            else:
+                for son in sonObjs:
+                    if _is_sidescan_beam(son.beamName):
+                        egn_wcp_hist += son.egn_wcp_hist
+                        egn_wcr_hist += son.egn_wcr_hist
 
             for son in sonObjs:
                 if _is_sidescan_beam(son.beamName):

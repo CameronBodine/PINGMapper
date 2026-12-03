@@ -18,7 +18,6 @@ dependencies:
   - pip:
       - pingverter
       - pingmapper
-      - pingwizard
       - pinginstaller
       - doodleverse_utils
       - psutil
