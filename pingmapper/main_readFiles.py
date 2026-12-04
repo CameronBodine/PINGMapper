@@ -1376,14 +1376,13 @@ def read_master_func(logfilename='',
             print("\tSetting fixNoDat to FALSE.")
 
 
-        if son.detectDep == detectDep:
+        # Compare against side-scan beams only; down-looking beams always store detectDep=0
+        ss_prev = [s.detectDep for s in sonObjs if _is_sidescan_beam(s.beamName)]
+        if len(ss_prev) > 0 and all(d == detectDep for d in ss_prev):
+            autoBed = detectDep > 0
             detectDep = -1
             print("\nUsing previously exported depths.")
             print("\tSetting detectDep to -1.")
-            if detectDep > 0:
-                autoBed = True
-            else:
-                autoBed = False
 
 
         if remShadow:
