@@ -50,7 +50,7 @@ def _is_sidescan_beam(beam_name):
 
 
 # =========================================================
-def smoothTrackline(projDir='', x_offset='', y_offset='', nchunk ='', cog=True, threadCnt=''):
+def smoothTrackline(projDir='', x_offset='', y_offset='', nchunk ='', cog=True, threadCnt='', trk_smooth=0.5):
 
     ############
     # Parameters
@@ -154,7 +154,8 @@ def smoothTrackline(projDir='', x_offset='', y_offset='', nchunk ='', cog=True, 
             raw_lon = group['lon'].copy()
             raw_lat = group['lat'].copy()
 
-            smoothed = son._interpTrack(df=group, dropDup=True, filt=filter, deg=3)
+            # Short transects get a finer control point spacing
+            smoothed = son._interpTrack(df=group, dropDup=True, filt=0, deg=3, smooth_m=float(trk_smooth))
 
             # smooth trackline fit
             # if smoothed is not None:

@@ -432,7 +432,8 @@ class rectObj(sonObj):
                      yutm='utm_n',
                      zU='time_s',
                      filt=0,
-                     deg=3):
+                     deg=3,
+                     smooth_m=0):
         '''
         Smooths 'noisy' ping trackpoints by completing the following:
         1) Removes duplicate geographic coordinates;
@@ -510,10 +511,22 @@ class rectObj(sonObj):
         if dropDup is True:
             df.drop_duplicates(subset=[xlon, ylat], inplace=True)
 
+            # `filt` is specified in pings, but duplicate fixes were just
+            # removed (GPS updates less often than pings). Convert it to the
+            # equivalent number of remaining fixes, and keep enough control
+            # points for the spline; otherwise too few remain and the
+            # function silently returns the raw, unsmoothed coordinates.
+            if filt > 0 and len(df) > 0:
+                filt = max(1, int(round(filt * len(df) / len(dfOrig))))
+                filt = adaptive_smooth_filter(filt, len(df))
+
         # Extract every `filt` record, including last value
         if (filt>0) and (len(df)>filt):
             lastRow = df.iloc[-1].to_frame().T
             dfFilt = df.iloc[::filt]
+            # Avoid a kink when the last ping sits right after a control point
+            if len(dfFilt) > 2 and 0 < (len(df)-1) % filt < filt/2:
+                dfFilt = dfFilt.iloc[:-1]
             dfFilt = pd.concat([dfFilt, lastRow]).reset_index(drop=True)
         else:
             dfFilt = df.reset_index(drop=False)
@@ -583,8 +596,23 @@ class rectObj(sonObj):
             return fb
 
         # Fit a spline to filtered coordinates and parameterize with time ellapsed
+        # With smooth_m > 0 a smoothing spline is fit in local metres, allowing
+        # the curve to deviate ~smooth_m from the fixes (removes GPS stair-steps).
+        # Otherwise the spline passes exactly through the (thinned) fixes.
+        if smooth_m and smooth_m > 0:
+            lon0, lat0 = float(np.nanmean(x)), float(np.nanmean(y))
+            mx = 111320.0*np.cos(np.deg2rad(lat0))
+            my = 110574.0
+            fx = (x - lon0)*mx
+            fy = (y - lat0)*my
+            s_fit = len(fx)*float(smooth_m)**2
+        else:
+            mx = my = 1.0
+            lon0 = lat0 = 0.0
+            fx, fy = x, y
+            s_fit = 0
         try:
-            tck, _ = splprep([x,y], u=t, k=deg, s=0)
+            tck, _ = splprep([fx,fy], u=t, k=deg, s=s_fit)
         # except:
         #     # Time is messed up (negative time offset)
         #     # Parameterize with record num instead
@@ -606,10 +634,33 @@ class rectObj(sonObj):
             x = x[mask]
             y = y[mask]
             t = t[mask]
-            tck, _ = splprep([x, y], u=t, k=deg, s=0)
+            fx = (x - lon0)*mx
+            fy = (y - lat0)*my
+            tck, _ = splprep([fx, fy], u=t, k=deg, s=s_fit)
             u_interp = dfOrig[zU].to_numpy(dtype='float64')
 
         x_interp = splev(u_interp, tck) # Use u_interp to get smoothed x/y coordinates from spline
+
+        # Pings outside the fitted time range (e.g. after the last unique fix)
+        # would be extrapolated by the cubic and drift away. Extend linearly
+        # from the end tangent instead.
+        t_lo, t_hi = tck[0][0], tck[0][-1]
+        # Use the secant over ~10% of the track as the tangent. The spline's
+        # own end derivative is unreliable when the last knots are close together.
+        span = 0.1*(t_hi - t_lo)
+        for bound in (t_lo, t_hi):
+            out = (u_interp < t_lo) if bound == t_lo else (u_interp > t_hi)
+            if np.any(out) and span > 0:
+                x0 = splev(bound, tck)
+                x1 = splev(bound + span if bound == t_lo else bound - span, tck)
+                sgn = 1.0 if bound == t_lo else -1.0
+                dx = [sgn*(x1[0]-x0[0])/span, sgn*(x1[1]-x0[1])/span]
+                dtv = u_interp[out] - bound
+                x_interp[0][out] = x0[0] + dx[0]*dtv
+                x_interp[1][out] = x0[1] + dx[1]*dtv
+
+        if smooth_m and smooth_m > 0:
+            x_interp = [np.asarray(x_interp[0])/mx + lon0, np.asarray(x_interp[1])/my + lat0]
 
         u, indices, c = np.unique(u_interp, return_index= True,return_counts=True)
         for val in zip(c, u, indices):
@@ -637,13 +688,15 @@ class rectObj(sonObj):
         sDF[ns] = n_smth
 
         # Calculate COG (course over ground; i.e. heading) from smoothed lat/lon
-        brng = self._getBearing(sDF, lons, lats)
-        # self._getBearing() returns n-1 values because last ping can't
-        ## have a COG value.  We will duplicate the last COG value and use it for
-        ## the last ping.
-        last = brng[-1]
-        brng = np.append(brng, last)
-        sDF['cog'] = brng # Store COG in sDF
+        if len(sDF) >= 3:
+            # Central differences give every ping, including the last, a COG
+            # from its own neighbourhood instead of repeating the last segment.
+            dE = np.gradient(e_smth)
+            dN = np.gradient(n_smth)
+            sDF['cog'] = (np.degrees(np.arctan2(dE, dN)) + 360) % 360
+        else:
+            brng = self._getBearing(sDF, lons, lats)
+            sDF['cog'] = np.append(brng, brng[-1])
 
         return sDF
 
@@ -1041,7 +1094,7 @@ class rectObj(sonObj):
 
             # Extract every `filt` recording, including last value
             last = chunkDF.iloc[-1].to_frame().T
-            chunkDF = chunkDF.iloc[::filt]
+            chunkDF = chunkDF.iloc[::adaptive_smooth_filter(filt, len(chunkDF))]
             chunkDF = pd.concat([chunkDF, last]).reset_index(drop=True)
 
             if len(chunkDF) == 0:

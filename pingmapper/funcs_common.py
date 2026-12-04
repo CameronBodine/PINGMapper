@@ -125,6 +125,18 @@ def tqdm(*args, **kwargs):
 
 
 # =========================================================
+def adaptive_smooth_filter(filt, n_pings, min_intervals=6):
+    '''
+    Cap the control point spacing (`filt`, in pings) so a short track keeps at
+    least `min_intervals` spline intervals. Prevents over-smoothing (and spline
+    overshoot) when a transect is only a few multiples of `filt` long.
+    '''
+    filt = int(filt)
+    if filt <= 1:
+        return 1
+    return int(max(1, min(filt, int(n_pings) // int(min_intervals))))
+
+
 def safe_n_jobs(task_count, thread_count=0):
     '''
     Resolve a valid joblib n_jobs value from task count and user thread setting.

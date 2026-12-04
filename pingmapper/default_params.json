@@ -26,6 +26,7 @@
     "y_offset":0.0,
     "egn":"None",
     "egn_means_file":"",
+    "trk_smooth":0.5,
     "global_egn":false,
     "egn_sampling":"low",
     "egn_stretch":"Percent Clip",

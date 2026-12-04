@@ -592,8 +592,12 @@ def gui(batch: bool):
     text_rect_chunk = sg.Text('# Chunks per Mosaic [0==All Chunks]', size=(30,1))
     in_rect_chunk = sg.Input(key='mosaic_nchunk', default_text=default_params['mosaic_nchunk'], size=(10,1), tooltip=tip_nchunk)
     
+    tip_trk_smooth = ml_tip('Trackline smoothing: expected GPS position noise in meters. A smoothing spline is fit to the GPS fixes and need not pass through them, which removes GPS stair-stepping. Min 0.1: follows GPS closely; stair-steps and heading (COG) wiggles remain. Default 0.5: removes ~1 m stair-steps. Max 1.5: very smooth; may cut corners on tight bends and drift from the GPS fixes. Short transects are limited automatically so they are not over-smoothed.')
+    text_trk_smooth = sg.Text('Trackline Smoothing [0.1-1.5 m]', size=(30,1))
+    slide_trk_smooth = sg.Slider(range=(0.1, 1.5), resolution=0.1, orientation='h', key='trk_smooth', default_value=float(default_params.get('trk_smooth', 0.5)), size=(20,15), tooltip=tip_trk_smooth)
+
     col_rect_1 = sg.Column([[check_rect_wcp], [check_rect_wcr], [check_rect_meth, combo_rect_meth], [text_rect_interp, slide_rect_interp]], pad=0)
-    col_rect_2 = sg.Column([[text_rect_pix, in_rect_pix], [text_color, combo_color], [text_rect_mosaic, combo_rect_mosaic], [text_rect_chunk, in_rect_chunk]], pad=0)
+    col_rect_2 = sg.Column([[text_rect_pix, in_rect_pix], [text_color, combo_color], [text_rect_mosaic, combo_rect_mosaic], [text_rect_chunk, in_rect_chunk], [text_trk_smooth, slide_trk_smooth]], pad=0)
     
     # Add to layout
     layout.append([sg.HorizontalSeparator()])
@@ -901,6 +905,7 @@ def gui(batch: bool):
             'rubberSheeting':values['rubberSheeting'],
             'rectMethod':values['rectMethod'],
             'rectInterpDist':int(values['rectInterpDist']),
+            'trk_smooth':float(values['trk_smooth']),
             'son_colorMap':values['son_colorMap'],
             'mosaic_nchunk':int(values['mosaic_nchunk']),
             'pred_sub':values['pred_sub'],

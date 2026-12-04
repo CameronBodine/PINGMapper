@@ -161,6 +161,7 @@ def rectify_master_func(logfilename='',
                         mosaic=False,
                         map_mosaic=0,
                         banklines=False,
+                        trk_smooth=0.5,
                         **kwargs):
     '''
     Main script to rectify side scan sonar imagery from a Humminbird.
@@ -333,7 +334,7 @@ def rectify_master_func(logfilename='',
     if rectMethod != 'COG':
         cog=False
 
-    smthTrkFilenames = smoothTrackline(projDir=projDir, x_offset=x_offset, y_offset=y_offset, nchunk=nchunk, cog=cog, threadCnt=threadCnt)
+    smthTrkFilenames = smoothTrackline(projDir=projDir, x_offset=x_offset, y_offset=y_offset, nchunk=nchunk, cog=cog, threadCnt=threadCnt, trk_smooth=trk_smooth)
     for son in portstar:
         beam = son.beamName
         if _is_sidescan_beam(beam) and beam in smthTrkFilenames:
