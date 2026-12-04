@@ -510,13 +510,10 @@ def saveDefaultParams(values, user_params=None):
         user_params = os.path.join(SCRIPT_DIR, 'user_params.json')
 
     # load existing params if present
-    try:
-        if os.path.exists(user_params):
-            with open(user_params, 'r', encoding='utf8') as f:
-                existing = json.load(f)
-        else:
-            existing = {}
-    except Exception:
+    if os.path.exists(user_params):
+        with open(user_params, 'r', encoding='utf8') as f:
+            existing = json.load(f)
+    else:
         existing = {}
 
     def _sanitize(v):

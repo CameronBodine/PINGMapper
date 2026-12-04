@@ -140,6 +140,11 @@ conda activate ping
 python -m pingmapper gui
 ```
 
+In the GUI, **Save Defaults** stores the current settings in
+`pingmapper/user_params.json`. These settings override the packaged
+`pingmapper/default_params.json`; missing settings use the packaged defaults.
+Single-recording and batch-specific settings are retained when switching modes.
+
 ### Optional: Pixi
 
 [Pixi](https://pixi.sh) is available for users who prefer that workflow, but it is not the recommended installation path.

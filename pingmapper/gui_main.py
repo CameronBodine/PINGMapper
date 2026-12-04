@@ -63,6 +63,9 @@ def gui(batch: bool):
     with open(primary_default_params) as f:
         primary_defaults = json.load(f)
 
+    if 'proj' not in default_params and 'projDir' in default_params:
+        default_params['proj'] = os.path.dirname(default_params['projDir'])
+
     for k, v in primary_defaults.items():
         if k not in default_params:
             default_params[k] = v
@@ -94,7 +97,7 @@ def gui(batch: bool):
     tip_input = ml_tip('Sonar log file to process. Supports .DAT (Humminbird®), .sl2/.sl3 (Lowrance®), .RSD (Garmin®), .svlog (Cerulean®)')
     if batch:
         text_input = sg.Text('Parent Folder of Recordings to Process')
-        in_input = sg.In(key='inDir', size=(80,1), tooltip=tip_input)
+        in_input = sg.In(key='inDir', size=(80,1), default_text=default_params['inDir'], tooltip=tip_input)
         browse_input = sg.FolderBrowse(initial_folder=(default_params['inDir']))
 
     else:
@@ -117,8 +120,8 @@ def gui(batch: bool):
     tip_output = ml_tip('Destination folder for all processed outputs. Avoid cloud drives (OneDrive, Google Drive).')
     text_output = sg.Text('Output Folder')
     # in_output = sg.In(key='proj', size=(80,1))
-    in_output = sg.In(key='proj', size=(80,1), default_text=os.path.dirname(default_params['projDir']), tooltip=tip_output)
-    browse_output = sg.FolderBrowse(initial_folder=os.path.dirname(default_params['projDir']))
+    in_output = sg.In(key='proj', size=(80,1), default_text=default_params['proj'], tooltip=tip_output)
+    browse_output = sg.FolderBrowse(initial_folder=default_params['proj'])
 
     # Add to layout
     layout.append([text_output])
@@ -132,15 +135,15 @@ def gui(batch: bool):
     tip_overwrite = ml_tip('If checked, overwrite existing project folder with same name. If unchecked, creates new folder.')
     if batch:
         text_prefix = sg.Text('Project Name Prefix:', size=(20,1))
-        in_prefix = sg.Input(key='prefix', size=(10,1), tooltip=tip_prefix)
+        in_prefix = sg.Input(key='prefix', size=(10,1), default_text=default_params['prefix'], tooltip=tip_prefix)
 
         text_suffix = sg.Text('Project Name Suffix:', size=(20,1))
-        in_suffix = sg.Input(key='suffix', size=(10,1), tooltip=tip_suffix)
+        in_suffix = sg.Input(key='suffix', size=(10,1), default_text=default_params['suffix'], tooltip=tip_suffix)
 
         check_preserve_subdirs = sg.Checkbox(
             'Preserve Input Subdirectory Structure',
             key='preserve_subdirs',
-            default=default_params.get('preserve_subdirs', False),
+            default=default_params['preserve_subdirs'],
         )
 
         # Add to layout
@@ -226,8 +229,8 @@ def gui(batch: bool):
 
     # AOI
     text_aoi = sg.Text('AOI')
-    in_aoi = sg.In(size=(80,1), tooltip=tip_aoi)
-    browse_aoi = sg.FileBrowse(key='aoi', file_types=(("Shapefile", "*.shp"), (".plan File", "*.plan")), initial_folder=os.path.dirname(default_params['aoi']))
+    in_aoi = sg.In(key='aoi', size=(80,1), default_text=default_params['aoi'], tooltip=tip_aoi)
+    browse_aoi = sg.FileBrowse(file_types=(("Shapefile", "*.shp"), (".plan File", "*.plan")), initial_folder=os.path.dirname(default_params['aoi']))
 
     # Time table
     button_time_table = sg.Button('Edit Table')
@@ -312,25 +315,25 @@ def gui(batch: bool):
     check_sonar_db = sg.Checkbox(
         'Display dB Transform',
         key='sonar_db_transform',
-        default=default_params.get('sonar_db_transform', False),
+        default=default_params['sonar_db_transform'],
         tooltip=tip_db,
     )
     check_sonar_clahe = sg.Checkbox(
         'Display CLAHE',
         key='sonar_clahe',
-        default=default_params.get('sonar_clahe', False),
+        default=default_params['sonar_clahe'],
         tooltip=tip_clahe,
     )
     check_sonar_clahe_global = sg.Checkbox(
         'Global CLAHE reference',
         key='sonar_clahe_global',
-        default=default_params.get('sonar_clahe_global', True),
+        default=default_params['sonar_clahe_global'],
         tooltip='Use one project-wide intensity reference before CLAHE so chunk brightness stays consistent. This adds a prepass, but reduces chunk-to-chunk contrast shifts.',
     )
     text_clahe_clip = sg.Text('CLAHE Clip Limit', size=(20,1))
     in_clahe_clip = sg.Input(
         key='sonar_clahe_clip_limit',
-        default_text=default_params.get('sonar_clahe_clip_limit', 0.01),
+        default_text=default_params['sonar_clahe_clip_limit'],
         size=(10,1),
         tooltip=tip_clahe_clip,
     )
@@ -348,9 +351,9 @@ def gui(batch: bool):
     )
     tip_global_egn = ml_tip('Batch only. Pool the EGN curve and stretch bounds across ALL recordings (processed twice: read, then export) so every recording gets identical gain and contrast. Turns EGN on.')
     tip_global_sampling = ml_tip('Share of chunks used to build the pooled curve: low is fastest (~1% error), high is most exact.')
-    check_global_egn = sg.Checkbox('Global EGN across recordings', key='global_egn', default=False, tooltip=tip_global_egn, visible=batch)
+    check_global_egn = sg.Checkbox('Global EGN across recordings', key='global_egn', default=default_params['global_egn'], tooltip=tip_global_egn, visible=batch)
     text_global_sampling = sg.Text('Global EGN Sampling', size=(20,1), visible=batch)
-    combo_global_sampling = sg.Combo(['low', 'moderate', 'high'], key='egn_sampling', default_value='low', readonly=True, tooltip=tip_global_sampling, visible=batch)
+    combo_global_sampling = sg.Combo(['low', 'moderate', 'high'], key='egn_sampling', default_value=default_params['egn_sampling'], readonly=True, tooltip=tip_global_sampling, visible=batch)
     col_egn_2 = sg.Column([[check_egn], [text_egn_stretch, combo_egn_stretch], [text_egn_factor, in_egn_factor], [check_global_egn], [text_global_sampling, combo_global_sampling]], pad=0)
     # Add to layout
     layout.append([sg.HorizontalSeparator()])
@@ -364,13 +367,13 @@ def gui(batch: bool):
     check_export_16bit = sg.Checkbox(
         'Export 16-bit TIFFs (applies to Sonogram + Rectified outputs)',
         key='export_16bit',
-        default=default_params.get('export_16bit', False),
+        default=default_params['export_16bit'],
         enable_events=True,
     )
     check_export_colormap_uint8 = sg.Checkbox(
         'Colormapped RGB uses 8-bit channels (smaller files)',
         key='export_colormap_uint8',
-        default=default_params.get('export_colormap_uint8', True)
+        default=default_params['export_colormap_uint8']
     )
 
     layout.append([sg.HorizontalSeparator()])
@@ -404,7 +407,7 @@ def gui(batch: bool):
 
     text_tile_color = sg.Text('Tile Colormap:', size=(15,1))
     tile_colormaps = ['None'] + list(plt.colormaps())
-    combo_tile_color = sg.Combo(tile_colormaps, key='sonogram_colorMap', default_value=default_params.get('sonogram_colorMap', 'copper'), enable_events=True)
+    combo_tile_color = sg.Combo(tile_colormaps, key='sonogram_colorMap', default_value=default_params['sonogram_colorMap'], enable_events=True)
 
 
     check_speed_cor = sg.Checkbox('Speed Correct', key='spdCor', default=default_params['spdCor'], tooltip=tip_speed_cor)
@@ -442,32 +445,32 @@ def gui(batch: bool):
     check_wf_ss_img = sg.Checkbox(
         'Side-scan Waterfall Image (Port+Star Combined)',
         key='waterfall_ss_image',
-        default=default_params.get('waterfall_ss_image', False),
+        default=default_params['waterfall_ss_image'],
         tooltip=tip_wf_ss_img,
     )
     check_wf_ss_vid = sg.Checkbox(
         'Side-scan Waterfall Video (Top -> Bottom)',
         key='waterfall_ss_video',
-        default=default_params.get('waterfall_ss_video', False),
+        default=default_params['waterfall_ss_video'],
         tooltip=tip_wf_ss_vid,
     )
     check_wf_di_img = sg.Checkbox(
         'Down-imaging Waterfall Image',
         key='waterfall_di_image',
-        default=default_params.get('waterfall_di_image', False),
+        default=default_params['waterfall_di_image'],
         tooltip=tip_wf_di_img,
     )
     check_wf_di_vid = sg.Checkbox(
         'Down-imaging Waterfall Video (Right -> Left)',
         key='waterfall_di_video',
-        default=default_params.get('waterfall_di_video', False),
+        default=default_params['waterfall_di_video'],
         tooltip=tip_wf_di_vid,
     )
 
     text_wf_fps = sg.Text('Video FPS', size=(20,1))
     in_wf_fps = sg.Input(
         key='waterfall_video_fps',
-        default_text=default_params.get('waterfall_video_fps', 10),
+        default_text=default_params['waterfall_video_fps'],
         size=(10,1),
         tooltip=tip_wf_fps,
     )
@@ -476,7 +479,7 @@ def gui(batch: bool):
     combo_wf_res = sg.Combo(
         ['4K', '1080p', '720p', '4xxp'],
         key='waterfall_video_resolution',
-        default_value=default_params.get('waterfall_video_resolution', '1080p'),
+        default_value=default_params['waterfall_video_resolution'],
         tooltip=tip_wf_res,
     )
 
@@ -484,14 +487,14 @@ def gui(batch: bool):
     combo_wf_mode = sg.Combo(
         ['Auto (enabled exports)', 'WCP', 'SRC', 'WCP+SRC'],
         key='waterfall_mode_selection',
-        default_value=default_params.get('waterfall_mode_selection', 'Auto (enabled exports)'),
+        default_value=default_params['waterfall_mode_selection'],
         tooltip=tip_wf_mode,
     )
 
     text_wf_stride = sg.Text('Window Stride [px]', size=(20,1))
     in_wf_stride = sg.Input(
         key='waterfall_window_stride',
-        default_text=default_params.get('waterfall_window_stride', 64),
+        default_text=default_params['waterfall_window_stride'],
         size=(10,1),
         tooltip=tip_wf_stride,
     )
@@ -571,7 +574,7 @@ def gui(batch: bool):
 
     text_color = sg.Text('Sonar Colormap', size=(30,1))
     rect_colormaps = ['None'] + list(plt.colormaps())
-    combo_color = sg.Combo(rect_colormaps, key='son_colorMap', default_value=default_params.get('son_colorMap', 'Greys_r'), enable_events=True)
+    combo_color = sg.Combo(rect_colormaps, key='son_colorMap', default_value=default_params['son_colorMap'], enable_events=True)
 
     text_rect_mosaic = sg.Text('Export Sonar Mosaic', size=(30,1))
     combo_rect_mosaic = sg.Combo(['False', 'GTiff', 'VRT'], key='mosaic', default_value=default_params['mosaic'], tooltip=tip_mosaic)
@@ -663,9 +666,9 @@ def gui(batch: bool):
         window['export_colormap_uint8'].update(disabled=not enable_toggle)
 
     initial_values = {
-        'export_16bit': default_params.get('export_16bit', False),
-        'sonogram_colorMap': default_params.get('sonogram_colorMap', 'copper'),
-        'son_colorMap': default_params.get('son_colorMap', 'Greys_r'),
+        'export_16bit': default_params['export_16bit'],
+        'sonogram_colorMap': default_params['sonogram_colorMap'],
+        'son_colorMap': default_params['son_colorMap'],
     }
     _update_colormap_depth_toggle(initial_values)
 
@@ -680,7 +683,7 @@ def gui(batch: bool):
         if event == "Quit" or event == 'Submit':
             break
         if event == "Save Defaults":
-            saveDefaultParams(values)
+            saveDefaultParams({key: value for key, value in values.items() if key in primary_defaults})
 
         if event == 'Edit Table':
             clip_table(filter_time_csv)
@@ -904,9 +907,9 @@ def gui(batch: bool):
             gparams['egn'] = True
             process_with_global_egn(
                 in_dir=inDir, out_dir=outDir, params=gparams,
-                sampling=values.get('egn_sampling', 'low'),
+                sampling=values['egn_sampling'],
                 prefix=values['prefix'], suffix=values['suffix'],
-                preserve_subdirs=values.get('preserve_subdirs', False),
+                preserve_subdirs=values['preserve_subdirs'],
             )
             return
 
@@ -918,7 +921,7 @@ def gui(batch: bool):
             prefix=(values['prefix'] if batch else ''),
             suffix=(values['suffix'] if batch else ''),
             batch=batch,
-            preserve_subdirs=(values.get('preserve_subdirs', False) if batch else False),
+            preserve_subdirs=(values['preserve_subdirs'] if batch else False),
             params=params,
             script_path=os.path.abspath(__file__),
         )
