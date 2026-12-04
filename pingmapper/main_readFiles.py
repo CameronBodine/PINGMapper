@@ -2110,8 +2110,10 @@ def read_master_func(logfilename='',
         start_time = time.time()
         print("\nPerforming empirical gain normalization (EGN) on sonar intensities:\n")
         global_stats = None
+        from pingmapper import global_egn
         if egn_means_file:
-            from pingmapper import global_egn
+            if not os.path.isfile(egn_means_file):
+                raise FileNotFoundError('EGN gains file not found: %s' % egn_means_file)
             global_stats = global_egn.load_stats(egn_means_file)
         for son in sonObjs:
             if _is_sidescan_beam(son.beamName):
@@ -2286,6 +2288,27 @@ def read_master_func(logfilename='',
                     son._pickleSon()
                     gc.collect()
 
+
+        # Save calculated gains so they can be reloaded later (egn_means_file)
+        if not egn_means_file:
+            try:
+                pooled = {}
+                stats = {}
+                for son in sonObjs:
+                    if _is_sidescan_beam(son.beamName):
+                        pooled[son.beamName] = {'bed': son.egn_bed_means,
+                                                'wc': son.egn_wc_means,
+                                                'n_chunks': 0}
+                        stats = {'bed_min': son.egn_bed_min, 'bed_max': son.egn_bed_max,
+                                 'wc_min': son.egn_wc_min, 'wc_max': son.egn_wc_max}
+                        if egn_stretch > 0:
+                            stats['wcp_hist'] = son.egn_wcp_hist
+                            stats['wcr_hist'] = son.egn_wcr_hist
+                gains_file = os.path.join(projDir, 'meta', 'egn_gains.npz')
+                global_egn.save(gains_file, pooled, stats)
+                print('\n\tSaved EGN gains to', gains_file)
+            except Exception as e:
+                print('\n\tCould not save EGN gains:', e)
 
         print("\nDone!")
         print("Time (s):", round(time.time() - start_time, ndigits=1))

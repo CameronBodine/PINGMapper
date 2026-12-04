@@ -278,7 +278,8 @@ def gui(batch: bool):
     # EGN text
     text_egn = sg.Text('Sonar Intensity Corrections\n', font=("Helvetica", 14, "underline"))
 
-    tip_egn = ml_tip('Enable empirical gain normalization to reduce range-dependent intensity falloff before export.')
+    tip_egn = ml_tip('Empirical gain normalization (EGN) reduces range-dependent intensity falloff. None: off. Calculate: compute gains (saved to egn_gains.npz in each project meta folder). Load: reuse gains from a previously saved .npz file instead of recalculating.')
+    tip_egn_file = ml_tip('Previously calculated EGN gains (.npz), e.g. meta\\egn_gains.npz or global_egn.npz.')
     tip_egn_stretch = ml_tip('Choose contrast stretch after EGN: None keeps native scaling, Min-Max uses full range, Percent Clip trims outliers.')
     tip_egn_factor = ml_tip('Percent clip amount used by EGN Stretch Factor when Percent Clip is selected.')
     tip_gamma = ml_tip('Tone curve control. <1 brightens mid-tones, >1 darkens mid-tones.')
@@ -287,7 +288,16 @@ def gui(batch: bool):
     tip_clahe = ml_tip('Apply adaptive histogram equalization (CLAHE) after dB transform for local contrast boost.')
     tip_clahe_clip = ml_tip('CLAHE clip limit. Lower values are gentler; higher values increase local contrast.')
     # EGN
-    check_egn = sg.Checkbox('Empiracal Gain Normalization (EGN)', key='egn', default=default_params['egn'], tooltip=tip_egn)
+    egn_default = default_params['egn']
+    if isinstance(egn_default, bool) or egn_default is None:
+        egn_default = 'Calculate' if egn_default else 'None'
+    elif egn_default not in ('None', 'Calculate', 'Load'):
+        egn_default = 'None'
+    text_egn_mode = sg.Text('Empirical Gain Normalization (EGN)', size=(20,2))
+    combo_egn = sg.Combo(['None', 'Calculate', 'Load'], key='egn', default_value=egn_default, readonly=True, enable_events=True, tooltip=tip_egn)
+    egn_file_default = default_params.get('egn_means_file', '') or ''
+    in_egn_file = sg.In(key='egn_means_file', size=(30,1), default_text=egn_file_default, tooltip=tip_egn_file, visible=(egn_default == 'Load'))
+    browse_egn_file = sg.FileBrowse('Browse', key='egn_means_browse', file_types=(("EGN gains", "*.npz"),), initial_folder=(os.path.dirname(egn_file_default) or None), visible=(egn_default == 'Load'))
 
     # EGN options
     text_egn_stretch = sg.Text('EGN Stretch', size=(20,1))
@@ -354,7 +364,7 @@ def gui(batch: bool):
     check_global_egn = sg.Checkbox('Global EGN across recordings', key='global_egn', default=default_params['global_egn'], tooltip=tip_global_egn, visible=batch)
     text_global_sampling = sg.Text('Global EGN Sampling', size=(20,1), visible=batch)
     combo_global_sampling = sg.Combo(['low', 'moderate', 'high'], key='egn_sampling', default_value=default_params['egn_sampling'], readonly=True, tooltip=tip_global_sampling, visible=batch)
-    col_egn_2 = sg.Column([[check_egn], [text_egn_stretch, combo_egn_stretch], [text_egn_factor, in_egn_factor], [check_global_egn], [text_global_sampling, combo_global_sampling]], pad=0)
+    col_egn_2 = sg.Column([[text_egn_mode, combo_egn], [in_egn_file, browse_egn_file], [text_egn_stretch, combo_egn_stretch], [text_egn_factor, in_egn_factor], [check_global_egn], [text_global_sampling, combo_global_sampling]], pad=0)
     # Add to layout
     layout.append([sg.HorizontalSeparator()])
     layout.append([text_egn])
@@ -703,6 +713,11 @@ def gui(batch: bool):
         if event == 'doc_link_transducer_offset':
             webbrowser.open('https://cameronbodine.github.io/PINGMapper/docs/gettingstarted/Running.html#step-6')
 
+        if event == 'egn':
+            show_load = values['egn'] == 'Load'
+            window['egn_means_file'].update(visible=show_load)
+            window['egn_means_browse'].update(visible=show_load)
+
         # Enable or disable the slider based on the selected rectification method
         if event == 'rubberSheeting':
             if values['rubberSheeting'] == True:
@@ -744,6 +759,16 @@ def gui(batch: bool):
         aoi = values['aoi']
         if aoi == '':
             aoi = False
+
+        # EGN mode
+        egn_mode = values['egn']
+        egn_means_file = ''
+        if egn_mode == 'Load':
+            egn_means_file = os.path.normpath(values['egn_means_file']) if values['egn_means_file'] else ''
+            if not os.path.isfile(egn_means_file):
+                sg.popup_error('EGN mode is "Load" but no valid .npz gains file was selected.')
+                return
+        egn_on = egn_mode in ('Calculate', 'Load')
 
         # EGN Stretch
         egn_stretch = values['egn_stretch']
@@ -845,7 +870,8 @@ def gui(batch: bool):
             'pix_res_map':float(values['pix_res_map']),
             'x_offset':float(values['x_offset']),
             'y_offset':float(values['y_offset']),
-            'egn':values['egn'],
+            'egn':egn_on,
+            'egn_means_file':egn_means_file,
             'egn_stretch':egn_stretch,
             'egn_stretch_factor':float(values['egn_stretch_factor']),
             'tone_gamma':float(values['tone_gamma']),
@@ -901,10 +927,11 @@ def gui(batch: bool):
 
         from pingmapper.doWork import doWork
 
-        if batch and values.get('global_egn'):
+        if batch and values.get('global_egn') and egn_mode != 'Load':
             from pingmapper.batch_global_egn import process_with_global_egn
             gparams = dict(params)
             gparams['egn'] = True
+            gparams['egn_means_file'] = ''
             process_with_global_egn(
                 in_dir=inDir, out_dir=outDir, params=gparams,
                 sampling=values['egn_sampling'],
