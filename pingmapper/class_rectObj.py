@@ -2232,6 +2232,12 @@ class rectObj(sonObj):
         trkMeta = pd.read_csv(trkMetaFile)
         trkMeta = self._sanitizeProjectedTrackMeta(trkMeta, wgs=wgs)
 
+        # Add interpolated depth from the beam's meta csv (the smoothed
+        ## trackline csv may not carry it), joined on record_num
+        trkMeta = self._addMetaCols(trkMeta, ['dep_m_interp'])
+        # Shapefile field names are limited to 10 characters
+        trkMeta = trkMeta.rename(columns={'dep_m_interp': 'dep_m_flag'})
+
         # Create geodataframe
         gdf = gpd.GeoDataFrame(
             trkMeta, geometry=gpd.points_from_xy(trkMeta[xTrk], trkMeta[yTrk], crs=epsg)
@@ -2242,6 +2248,30 @@ class rectObj(sonObj):
         gdf['beam'] = self.beamName
 
         return gdf
+
+    #===========================================================================
+    def _addMetaCols(self, trkMeta, cols):
+        '''
+        Copy columns from this beam's sonar meta csv into trkMeta, matched on
+        record_num. Columns trkMeta already has, or that the meta csv lacks,
+        are skipped.
+        '''
+        cols = [c for c in cols if c not in trkMeta.columns]
+        meta_file = getattr(self, 'sonMetaFile', None)
+        if not cols or 'record_num' not in trkMeta.columns or not meta_file or not os.path.exists(meta_file):
+            return trkMeta
+
+        meta_cols = pd.read_csv(meta_file, nrows=0).columns
+        cols = [c for c in cols if c in meta_cols]
+        if not cols or 'record_num' not in meta_cols:
+            return trkMeta
+
+        metaDF = pd.read_csv(meta_file, usecols=['record_num'] + cols)
+        metaDF = metaDF.drop_duplicates(subset=['record_num'], keep='last').set_index('record_num')
+        for c in cols:
+            trkMeta[c] = trkMeta['record_num'].map(metaDF[c])
+
+        return trkMeta
 
     #===========================================================================
     def _sanitizeProjectedTrackMeta(self, trkMeta, wgs=False):
